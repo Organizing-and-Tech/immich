@@ -69,8 +69,13 @@
         }}
         class="sidebar:hidden"
       />
-      <a data-sveltekit-preload-data="hover" href={Route.photos()}>
+      <a data-sveltekit-preload-data="hover" href={Route.photos()} class="flex items-center gap-2">
         <Logo variant={mediaQueryManager.isFullSidebar ? 'inline' : 'icon'} class="max-md:h-12" />
+        <span
+          class="rounded bg-immich-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-immich-primary dark:bg-immich-dark-primary/10 dark:text-immich-dark-primary"
+        >
+          Standing Together
+        </span>
       </a>
     </div>
     <div class="flex justify-between gap-4 pe-6 lg:gap-8">
