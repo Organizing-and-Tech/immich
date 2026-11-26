@@ -1,4 +1,4 @@
-import { MediaType } from '#lib/constants.ts';
+import { MediaType, QueryType } from '#lib/constants.ts';
 import type { QueueResponseDto } from '@immich/sdk';
 import type { ActionItem } from '@immich/ui';
 import type { DateTime } from 'luxon';
@@ -64,7 +64,7 @@ export type SearchLocationFilter = {
 export type SearchFilter = {
   query: string;
   ocr?: string;
-  queryType: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr';
+  queryTypes: SvelteSet<QueryType>;
   personIds: SvelteSet<string>;
   tagIds: SvelteSet<string> | null;
   location: SearchLocationFilter;

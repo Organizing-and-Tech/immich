@@ -13,7 +13,7 @@
   import DownloadAction from '#lib/components/timeline/actions/DownloadAction.svelte';
   import FavoriteAction from '#lib/components/timeline/actions/FavoriteAction.svelte';
   import SetVisibilityAction from '#lib/components/timeline/actions/SetVisibilityAction.svelte';
-  import { QueryParameter } from '#lib/constants.ts';
+  import { QueryParameter, QueryType } from '#lib/constants.ts';
   import { assetMultiSelectManager } from '#lib/managers/asset-multi-select-manager.svelte.ts';
   import { searchManager } from '#lib/managers/search-manager.svelte.ts';
   import type { TimelineAsset, Viewport } from '#lib/managers/timeline-manager/types.ts';
@@ -57,16 +57,23 @@
   let previousRoute = $state<string>(Route.explore());
 
   let nextPage = $state(1);
+  let nextPages = $state<Record<QueryType, number>>({
+    [QueryType.DESCRIPTION]: 1,
+    [QueryType.METADATA]: 1,
+    [QueryType.FULL_PATH]: 1,
+    [QueryType.OCR]: 1,
+    [QueryType.SMART]: 1,
+  });
   let searchResultAlbums: AlbumResponseDto[] = $state([]);
   let searchResultAssets: AssetResponseDto[] = $state([]);
   let isLoading = $state(true);
   let scrollY = $state(0);
   let scrollYHistory = 0;
 
-  type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
+  type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'> & { queryTypes?: QueryType[] };
   let searchQuery = $derived(page.url.searchParams.get(QueryParameter.QUERY));
   let terms = $derived<SearchTerms>(searchQuery ? JSON.parse(searchQuery) : {});
-  let searchTermKeys = $derived(getObjectKeys(terms));
+  let searchTermKeys = $derived(getObjectKeys(terms).filter((key) => key !== 'queryTypes'));
 
   $effect(() => {
     // we want this to *only* be reactive on `terms`
@@ -123,6 +130,13 @@
 
   async function onSearchQueryUpdate() {
     nextPage = 1;
+    nextPages = {
+      [QueryType.DESCRIPTION]: 1,
+      [QueryType.METADATA]: 1,
+      [QueryType.FULL_PATH]: 1,
+      [QueryType.OCR]: 1,
+      [QueryType.SMART]: 1,
+    };
     searchResultAssets = [];
     searchResultAlbums = [];
     await loadNextPage(true);
@@ -141,18 +155,141 @@
       ...terms,
     };
 
+    const freeText =
+      ('query' in searchDto && searchDto.query) ||
+      ('description' in searchDto && searchDto.description) ||
+      ('originalFileName' in searchDto && searchDto.originalFileName) ||
+      ('originalPath' in searchDto && searchDto.originalPath) ||
+      ('ocr' in searchDto && searchDto.ocr);
+
     try {
-      const { albums, assets } =
-        ('query' in searchDto || 'queryAssetId' in searchDto) && config.machineLearning.clip.enabled
-          ? await searchSmart({
-              smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language: $lang },
-            })
-          : await searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto } });
+      if (freeText) {
+        let activeTypes: QueryType[] = [];
+        if (searchDto.queryTypes && Array.isArray(searchDto.queryTypes) && searchDto.queryTypes.length > 0) {
+          activeTypes = searchDto.queryTypes.filter((t) => Object.values(QueryType).includes(t));
+        } else if (searchDto.originalFileName) {
+          activeTypes = [QueryType.METADATA];
+        } else if (searchDto.originalPath) {
+          activeTypes = [QueryType.FULL_PATH];
+        } else if (searchDto.ocr) {
+          activeTypes = [QueryType.OCR];
+        } else if ('description' in searchDto && searchDto.description && !('query' in searchDto)) {
+          activeTypes = [QueryType.DESCRIPTION];
+        } else {
+          activeTypes = [QueryType.DESCRIPTION, QueryType.SMART];
+        }
 
-      searchResultAlbums.push(...albums.items);
-      searchResultAssets.push(...assets.items);
+        if (!config.machineLearning.clip.enabled) {
+          activeTypes = activeTypes.filter((t) => t !== QueryType.SMART);
+        }
 
-      nextPage = Number(assets.nextPage) || 0;
+        if (activeTypes.length === 0) {
+          activeTypes = [QueryType.DESCRIPTION];
+        }
+
+        const PRIORITY_ORDER: QueryType[] = [
+          QueryType.DESCRIPTION,
+          QueryType.METADATA,
+          QueryType.FULL_PATH,
+          QueryType.OCR,
+          QueryType.SMART,
+        ];
+
+        const orderedActiveTypes = PRIORITY_ORDER.filter((t) => activeTypes.includes(t));
+
+        const baseDto = { ...searchDto };
+        delete baseDto.query;
+        delete baseDto.queryTypes;
+        delete baseDto.description;
+        delete baseDto.originalFileName;
+        delete baseDto.originalPath;
+        delete baseDto.ocr;
+
+        const promises = orderedActiveTypes.map((type) => {
+          const currentPage = nextPages[type];
+          if (!currentPage) {
+            return Promise.resolve({
+              type,
+              results: { albums: { items: [] }, assets: { items: [], nextPage: null } },
+            });
+          }
+
+          let promise: Promise<{
+            albums: { items: AlbumResponseDto[] };
+            assets: { items: AssetResponseDto[]; nextPage?: number | string | null };
+          }>;
+
+          if (type === QueryType.SMART) {
+            promise = searchSmart({
+              smartSearchDto: {
+                visibility: AssetVisibility.Timeline,
+                ...baseDto,
+                query: freeText,
+                language: $lang,
+                page: currentPage,
+              },
+            });
+          } else {
+            const metadataQuery: MetadataSearchDto = {
+              visibility: AssetVisibility.Timeline,
+              ...baseDto,
+              page: currentPage,
+            };
+            if (type === QueryType.DESCRIPTION) {
+              metadataQuery.description = freeText;
+            } else if (type === QueryType.METADATA) {
+              metadataQuery.originalFileName = freeText;
+            } else if (type === QueryType.FULL_PATH) {
+              metadataQuery.originalPath = freeText;
+            } else if (type === QueryType.OCR) {
+              metadataQuery.ocr = freeText;
+            }
+            promise = searchAssets({ metadataSearchDto: metadataQuery });
+          }
+
+          return promise.then((results) => ({ type, results }));
+        });
+
+        const responses = await Promise.all(promises);
+
+        const seenAssetIds = new Set(searchResultAssets.map((asset) => asset.id));
+        const newAssets: AssetResponseDto[] = [];
+        const seenAlbumIds = new Set(searchResultAlbums.map((album) => album.id));
+        const newAlbums: AlbumResponseDto[] = [];
+
+        for (const { type, results } of responses) {
+          for (const asset of results.assets.items) {
+            if (!seenAssetIds.has(asset.id)) {
+              seenAssetIds.add(asset.id);
+              newAssets.push(asset);
+            }
+          }
+          for (const album of results.albums.items) {
+            if (!seenAlbumIds.has(album.id)) {
+              seenAlbumIds.add(album.id);
+              newAlbums.push(album);
+            }
+          }
+          nextPages[type] = Number(results.assets.nextPage) || 0;
+        }
+
+        searchResultAssets.push(...newAssets);
+        searchResultAlbums.push(...newAlbums);
+
+        nextPage = Math.max(...orderedActiveTypes.map((t) => nextPages[t]), 0);
+      } else {
+        const { albums, assets } =
+          'queryAssetId' in searchDto && config.machineLearning.clip.enabled
+            ? await searchSmart({
+                smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language: $lang },
+              })
+            : await searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto } });
+
+        searchResultAlbums.push(...albums.items);
+        searchResultAssets.push(...assets.items);
+
+        nextPage = Number(assets.nextPage) || 0;
+      }
     } catch (error) {
       handleError(error, $t('loading_search_results_failed'));
     } finally {

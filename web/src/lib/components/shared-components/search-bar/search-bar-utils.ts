@@ -77,6 +77,9 @@ export const getSearchDateTitle = (
 export const getSearchTypeTitle = (type: string) => {
   const $t = get(t);
   switch (type) {
+    case 'smart': {
+      return $t('context');
+    }
     case 'metadata': {
       return $t('file_name_text');
     }
@@ -93,6 +96,19 @@ export const getSearchTypeTitle = (type: string) => {
       return;
     }
   }
+};
+
+export const getSearchTypesTitle = (types: Iterable<string>) => {
+  const titles = [...types].map(getSearchTypeTitle).filter((title): title is string => !!title);
+  return titles.length > 0 ? titles.join(', ') : undefined;
+};
+
+export const getSearchTypesPlaceholder = (types: Iterable<string>) => {
+  const arr = [...types];
+  if (arr.length === 1) {
+    return getSearchTypePlaceholder(arr[0]);
+  }
+  return get(t)('search_your_photos');
 };
 
 export const getSearchTypePlaceholder = (type: string) => {

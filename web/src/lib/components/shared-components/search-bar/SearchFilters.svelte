@@ -36,7 +36,7 @@
     getSearchPeopleTitle,
     getSearchPlacesTitle,
     getSearchTagsTitle,
-    getSearchTypeTitle,
+    getSearchTypesTitle,
   } from './search-bar-utils';
 
   interface Props {
@@ -68,7 +68,7 @@
   let tagsPromise = $state<Promise<TagResponseDto[]>>();
   let tags = $state<TagResponseDto[]>();
 
-  let typeTitle = $derived(getSearchTypeTitle(searchManager.filter.queryType));
+  let typeTitle = $derived(getSearchTypesTitle(searchManager.filter.queryTypes));
   let peopleTitle = $state<string>();
   let dateTitle = $derived(
     getSearchDateTitle(

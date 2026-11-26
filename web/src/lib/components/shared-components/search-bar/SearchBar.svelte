@@ -10,7 +10,7 @@
   import { onDestroy, tick } from 'svelte';
   import { t } from 'svelte-i18n';
   import SearchFilters from './SearchFilters.svelte';
-  import { getSearchTypePlaceholder, isPopoverContent } from './search-bar-utils';
+  import { getSearchTypesPlaceholder, isPopoverContent } from './search-bar-utils';
 
   type Props = {
     grayTheme: boolean;
@@ -20,7 +20,7 @@
 
   let showClearIcon = $derived(searchManager.filter.query.length > 0);
   let placeholder = $derived(
-    searchStore.isSearchEnabled ? getSearchTypePlaceholder(searchManager.filter.queryType) : $t('search_your_photos'),
+    searchStore.isSearchEnabled ? getSearchTypesPlaceholder(searchManager.filter.queryTypes) : $t('search_your_photos'),
   );
 
   let input = $state<HTMLInputElement>();

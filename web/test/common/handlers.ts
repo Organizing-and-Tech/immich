@@ -2,7 +2,7 @@ import type { MockData } from '#test/common/data.ts';
 import { factory } from '#test/common/factories.ts';
 import { fromBase64, minimalMp4, placeholderImage } from '#test/common/helpers.ts';
 import type { Handlers } from '#test/common/types.ts';
-import { AssetUploadAction } from '@immich/sdk';
+import { AssetUploadAction, type MetadataSearchDto } from '@immich/sdk';
 
 const notFound = { status: 404, json: { message: 'Not found', statusCode: 404 } };
 const passwordRequired = { status: 401, json: { message: 'Password required', statusCode: 401 } };
@@ -148,6 +148,7 @@ export const createHandlers = (data: MockData): Handlers => {
     },
 
     searchAssets: ({ body }) => ({ json: data.searchAssets(body) }),
+    searchSmart: ({ body }) => ({ json: data.searchAssets(body as MetadataSearchDto) }),
 
     getAllSharedLinks: () => ({ json: data.sharedLinkList() }),
     getMySharedLink: ({ params = {} }) => {

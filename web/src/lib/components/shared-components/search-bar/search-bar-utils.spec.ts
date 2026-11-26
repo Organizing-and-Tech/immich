@@ -1,4 +1,8 @@
-import { isPopoverContent } from '#lib/components/shared-components/search-bar/search-bar-utils.ts';
+import {
+  getSearchTypesPlaceholder,
+  getSearchTypesTitle,
+  isPopoverContent,
+} from '#lib/components/shared-components/search-bar/search-bar-utils.ts';
 
 describe('isPopoverContent', () => {
   const focusOutEventTo = (relatedTarget: EventTarget | null) => new FocusEvent('focusout', { relatedTarget });
@@ -31,5 +35,25 @@ describe('isPopoverContent', () => {
 
   it('returns false when focus does not move to another element', () => {
     expect(isPopoverContent(focusOutEventTo(null))).toBe(false);
+  });
+});
+
+describe('getSearchTypesTitle', () => {
+  it('formats comma-separated titles for multiple types', () => {
+    expect(getSearchTypesTitle(['smart', 'description'])).toBe('context, description');
+  });
+
+  it('returns undefined when no types provided', () => {
+    expect(getSearchTypesTitle([])).toBeUndefined();
+  });
+});
+
+describe('getSearchTypesPlaceholder', () => {
+  it('returns type placeholder for single type', () => {
+    expect(getSearchTypesPlaceholder(['description'])).toBe('search_by_description_example');
+  });
+
+  it('returns generic placeholder for multiple types', () => {
+    expect(getSearchTypesPlaceholder(['smart', 'description'])).toBe('search_your_photos');
   });
 });

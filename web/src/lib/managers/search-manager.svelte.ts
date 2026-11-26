@@ -7,7 +7,10 @@ import type { DateTime } from 'luxon';
 import { SvelteSet } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
 
-const QUERY_TYPE_STORAGE_KEY = 'searchQueryType';
+const QUERY_TYPES_STORAGE_KEY = 'searchQueryTypes';
+const LEGACY_QUERY_TYPE_STORAGE_KEY = 'searchQueryType';
+
+type ExtendedSearchDto = (MetadataSearchDto | SmartSearchDto) & { queryTypes?: QueryType[] };
 
 class SearchManager {
   #filter = $state<SearchFilter>(this.#fromQuery({}));
@@ -24,43 +27,64 @@ class SearchManager {
     this.#filter = this.#fromQuery(query);
   }
 
-  setQueryType(queryType: SearchFilter['queryType']) {
-    this.#filter.queryType = queryType;
-    localStorage.setItem(QUERY_TYPE_STORAGE_KEY, queryType);
+  toggleQueryType(queryType: QueryType) {
+    if (this.#filter.queryTypes.has(queryType)) {
+      if (this.#filter.queryTypes.size > 1) {
+        this.#filter.queryTypes.delete(queryType);
+      }
+    } else {
+      this.#filter.queryTypes.add(queryType);
+    }
+    this.#saveQueryTypes();
+  }
+
+  setQueryType(queryType: QueryType) {
+    this.setQueryTypes([queryType]);
+  }
+
+  setQueryTypes(queryTypes: Iterable<QueryType>) {
+    const valid = [...queryTypes].filter((t) => validQueryTypes.has(t));
+    if (valid.length > 0) {
+      this.#filter.queryTypes = new SvelteSet(valid);
+      this.#saveQueryTypes();
+    }
+  }
+
+  #saveQueryTypes() {
+    localStorage.setItem(QUERY_TYPES_STORAGE_KEY, JSON.stringify([...this.#filter.queryTypes]));
   }
 
   async submit() {
     await goto(Route.search(this.#toQuery()));
   }
 
-  #fromQuery(searchQuery: MetadataSearchDto | SmartSearchDto): SearchFilter {
+  #fromQuery(searchQuery: ExtendedSearchDto): SearchFilter {
     let query = 'query' in searchQuery && searchQuery.query ? searchQuery.query : '';
-    let queryType = query ? QueryType.SMART : this.#defaultQueryType();
+    let queryTypes = this.#defaultQueryTypes();
 
-    if ('originalFileName' in searchQuery && searchQuery.originalFileName) {
+    if (searchQuery.queryTypes && Array.isArray(searchQuery.queryTypes)) {
+      const valid = searchQuery.queryTypes.filter((t) => validQueryTypes.has(t));
+      if (valid.length > 0) {
+        queryTypes = new SvelteSet(valid);
+      }
+    } else if ('originalFileName' in searchQuery && searchQuery.originalFileName) {
       query = searchQuery.originalFileName;
-      queryType = QueryType.METADATA;
-    }
-
-    if ('originalPath' in searchQuery && searchQuery.originalPath) {
+      queryTypes = new SvelteSet([QueryType.METADATA]);
+    } else if ('originalPath' in searchQuery && searchQuery.originalPath) {
       query = searchQuery.originalPath;
-      queryType = QueryType.FULL_PATH;
-    }
-
-    if ('description' in searchQuery && searchQuery.description) {
+      queryTypes = new SvelteSet([QueryType.FULL_PATH]);
+    } else if ('description' in searchQuery && searchQuery.description && !('query' in searchQuery)) {
       query = searchQuery.description;
-      queryType = QueryType.DESCRIPTION;
-    }
-
-    if (searchQuery.ocr) {
+      queryTypes = new SvelteSet([QueryType.DESCRIPTION]);
+    } else if (searchQuery.ocr) {
       query = searchQuery.ocr;
-      queryType = QueryType.OCR;
+      queryTypes = new SvelteSet([QueryType.OCR]);
     }
 
     return {
       query,
       ocr: searchQuery.ocr,
-      queryType,
+      queryTypes,
       queryAssetId: 'queryAssetId' in searchQuery ? searchQuery.queryAssetId : undefined,
       personIds: new SvelteSet('personIds' in searchQuery ? searchQuery.personIds : []),
       tagIds:
@@ -107,14 +131,12 @@ class SearchManager {
     }
 
     const query = this.filter.query || undefined;
+    const queryTypes = query ? [...this.filter.queryTypes] : undefined;
 
     return {
-      query: this.filter.queryType === 'smart' ? query : undefined,
+      query,
+      queryTypes,
       queryAssetId: this.filter.queryAssetId || undefined,
-      ocr: this.filter.queryType === 'ocr' ? query : undefined,
-      originalFileName: this.filter.queryType === 'metadata' ? query : undefined,
-      description: this.filter.queryType === 'description' ? query : undefined,
-      originalPath: this.filter.queryType === 'fullPath' ? this.filter.query.trim() || undefined : undefined,
       country: this.#emptyStringToNull(this.filter.location.country),
       state: this.#emptyStringToNull(this.filter.location.state),
       city: this.#emptyStringToNull(this.filter.location.city),
@@ -134,7 +156,7 @@ class SearchManager {
       tagIds: this.filter.tagIds === null ? null : this.filter.tagIds.size > 0 ? [...this.filter.tagIds] : undefined,
       type,
       rating: this.filter.rating,
-    };
+    } as MetadataSearchDto | SmartSearchDto;
   }
 
   #withNullAsEmptyString<T>(value: T | null) {
@@ -149,9 +171,28 @@ class SearchManager {
     return parseUtcDate(dateString)?.startOf('day') || undefined;
   }
 
-  #defaultQueryType(): QueryType {
-    const storedQueryType = localStorage.getItem(QUERY_TYPE_STORAGE_KEY) as QueryType;
-    return validQueryTypes.has(storedQueryType) ? storedQueryType : QueryType.SMART;
+  #defaultQueryTypes(): SvelteSet<QueryType> {
+    const stored = localStorage.getItem(QUERY_TYPES_STORAGE_KEY);
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) {
+          const valid = parsed.filter((t): t is QueryType => validQueryTypes.has(t as QueryType));
+          if (valid.length > 0) {
+            return new SvelteSet(valid);
+          }
+        }
+      } catch {
+        // fallback
+      }
+    }
+
+    const legacy = localStorage.getItem(LEGACY_QUERY_TYPE_STORAGE_KEY) as QueryType;
+    if (legacy && validQueryTypes.has(legacy)) {
+      return new SvelteSet([legacy]);
+    }
+
+    return new SvelteSet([QueryType.SMART, QueryType.DESCRIPTION]);
   }
 }
 

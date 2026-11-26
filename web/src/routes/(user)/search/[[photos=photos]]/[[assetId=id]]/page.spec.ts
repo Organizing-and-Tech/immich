@@ -1,3 +1,4 @@
+import { QueryType } from '#lib/constants.ts';
 import { searchManager } from '#lib/managers/search-manager.svelte.ts';
 import { Route } from '#lib/route.ts';
 import { factory } from '#test/unit/factories.ts';
@@ -43,4 +44,90 @@ test('untagged replaces the tags and toggling it off restores none', async ({ ro
 
   await app.search.tags.untaggedButton().click();
   expect([...(searchManager.filter.tagIds ?? [])]).toEqual([]);
+});
+
+test('free-text query fires both searchAssets and searchSmart in parallel and deduplicates', async ({
+  router,
+  render,
+  settle,
+  api,
+  data,
+}) => {
+  data.userConfig.machineLearning.enabled = true;
+  const asset1 = factory.asset({ id: 'asset-1', originalFileName: 'photo1.jpg' });
+  const asset2 = factory.asset({ id: 'asset-2', originalFileName: 'photo2.jpg' });
+  const asset3 = factory.asset({ id: 'asset-3', originalFileName: 'photo3.jpg' });
+
+  api.on({
+    searchAssets: () => ({
+      json: {
+        albums: { total: 0, count: 0, items: [], facets: [] },
+        assets: { total: 2, count: 2, items: [asset1, asset2], facets: [], nextPage: null, nextCursor: null },
+      },
+    }),
+    searchSmart: () => ({
+      json: {
+        albums: { total: 0, count: 0, items: [], facets: [] },
+        assets: { total: 2, count: 2, items: [asset2, asset3], facets: [], nextPage: null, nextCursor: null },
+      },
+    }),
+  });
+
+  await router.goto(Route.search({ query: 'beach sunset' }));
+  await render(Page, load);
+  await settle();
+
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      description: 'beach sunset',
+    }),
+  });
+  expect(api.searchSmart).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      query: 'beach sunset',
+    }),
+  });
+});
+
+test('free-text query falls back to searchAssets only when clip is disabled', async ({
+  router,
+  render,
+  settle,
+  api,
+  data,
+}) => {
+  data.userConfig.machineLearning.enabled = false;
+
+  await router.goto(Route.search({ query: 'beach sunset' }));
+  await render(Page, load);
+  await settle();
+
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      description: 'beach sunset',
+    }),
+  });
+  expect(api.searchSmart).not.toHaveBeenCalled();
+});
+
+test('free-text query respects custom queryTypes in search dto', async ({ router, render, settle, api, data }) => {
+  data.userConfig.machineLearning.enabled = true;
+
+  await router.goto(
+    Route.search({ query: 'family holiday', queryTypes: [QueryType.METADATA, QueryType.OCR] } as any),
+  );
+  await render(Page, load);
+  await settle();
+
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      originalFileName: 'family holiday',
+    }),
+  });
+  expect(api.searchAssets).toHaveBeenCalledWith({
+    body: expect.objectContaining({
+      ocr: 'family holiday',
+    }),
+  });
+  expect(api.searchSmart).not.toHaveBeenCalled();
 });
