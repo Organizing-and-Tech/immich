@@ -73,7 +73,6 @@ export class DuplicateRepository {
             .select((eb) =>
               eb.fn.jsonAgg('asset2').orderBy('asset.localDateTime', 'asc').$castTo<MapAsset[]>().as('assets'),
             )
-            .where('asset.ownerId', '=', asUuid(userId))
             .where('asset.duplicateId', 'is not', null)
             .$narrowType<{ duplicateId: NotNull }>()
             .where('asset.deletedAt', 'is', null)
@@ -96,7 +95,6 @@ export class DuplicateRepository {
         qb
           .selectFrom('asset')
           .select('duplicateId')
-          .where('ownerId', '=', asUuid(userId))
           .where('duplicateId', 'is not', null)
           .$narrowType<{ duplicateId: NotNull }>()
           .where('deletedAt', 'is', null)
@@ -141,7 +139,6 @@ export class DuplicateRepository {
       )
       .select('asset.duplicateId')
       .select((eb) => eb.fn.jsonAgg('asset2').orderBy('asset.localDateTime', 'asc').$castTo<MapAsset[]>().as('assets'))
-      .where('asset.ownerId', '=', asUuid(userId))
       .where('asset.duplicateId', '=', asUuid(duplicateId))
       .where('asset.deletedAt', 'is', null)
       .where('asset.stackId', 'is', null)
@@ -160,7 +157,6 @@ export class DuplicateRepository {
     await this.db
       .updateTable('asset')
       .set({ duplicateId: null })
-      .where('ownerId', '=', userId)
       .where('duplicateId', '=', id)
       .execute();
   }
@@ -175,7 +171,6 @@ export class DuplicateRepository {
     await this.db
       .updateTable('asset')
       .set({ duplicateId: null })
-      .where('ownerId', '=', userId)
       .where('duplicateId', 'in', ids)
       .execute();
   }

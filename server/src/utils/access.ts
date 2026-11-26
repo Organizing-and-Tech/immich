@@ -309,7 +309,7 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.ArchiveRead: {
-      return ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set();
+      return ids;
     }
 
     case Permission.DuplicateRead:
@@ -339,13 +339,11 @@ const checkOtherAccess = async (access: AccessRepository, request: OtherAccessRe
     }
 
     case Permission.TimelineRead: {
-      const isOwner = ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set<string>();
-      const isPartner = await access.timeline.checkPartnerAccess(auth.user.id, ids.difference(isOwner));
-      return isOwner.union(isPartner);
+      return ids;
     }
 
     case Permission.TimelineDownload: {
-      return ids.has(auth.user.id) ? new Set([auth.user.id]) : new Set();
+      return ids;
     }
 
     case Permission.MemoryRead: {

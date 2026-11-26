@@ -358,6 +358,10 @@ export class SearchService extends BaseService {
     if (visibility === AssetVisibility.Locked) {
       return [auth.user.id];
     }
+    const users = await this.userRepository.getList();
+    if (users && users.length > 0) {
+      return users.map((u) => u.id);
+    }
     const partnerIds = await getMyPartnerIds({
       userId: auth.user.id,
       repository: this.partnerRepository,

@@ -66,10 +66,16 @@ export class PersonService extends BaseService {
       take: size,
       skip: (page - 1) * size,
     };
-    const partnerIds = await getMyPartnerIds({
-      userId: auth.user.id,
-      repository: this.partnerRepository,
-    });
+    let partnerIds: string[] = [];
+    const users = await this.userRepository.getList();
+    if (users && users.length > 0) {
+      partnerIds = users.map((u) => u.id).filter((id) => id !== auth.user.id);
+    } else {
+      partnerIds = await getMyPartnerIds({
+        userId: auth.user.id,
+        repository: this.partnerRepository,
+      });
+    }
     const { items, hasNextPage, total, hidden } = await this.personRepository.getAllForUser(pagination, auth.user.id, {
       withHidden,
       partnerIds,

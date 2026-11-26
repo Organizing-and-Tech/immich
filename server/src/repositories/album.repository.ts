@@ -70,14 +70,6 @@ export class AlbumRepository {
       .selectFrom('album')
       .selectAll('album')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('album_user')
-            .whereRef('album_user.albumId', '=', 'album.id')
-            .where('album_user.userId', '=', ownerId),
-        ),
-      )
       .where('album_asset.assetId', '=', assetId)
       .where('album.deletedAt', 'is', null)
       .select(withAlbumUsers(ownerId))
@@ -96,14 +88,6 @@ export class AlbumRepository {
       .selectFrom('album')
       .select('album.id')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom('album_user')
-            .whereRef('album_user.albumId', '=', 'album.id')
-            .where('album_user.userId', '=', ownerId),
-        ),
-      )
       .where('album_asset.assetId', 'in', assetIds)
       .where('album.deletedAt', 'is', null)
       .select('album_asset.assetId')
@@ -149,12 +133,31 @@ export class AlbumRepository {
   private buildAlbumBaseQuery(ownerId: string, { isOwned, isShared }: { isOwned?: boolean; isShared?: boolean }) {
     return this.db
       .selectFrom('album')
-      .innerJoin('album_user', (join) =>
-        join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
-      )
       .where('album.deletedAt', 'is', null)
-      .$if(isOwned === true, (qb) => qb.where('album_user.role', '=', sql.lit(AlbumUserRole.Owner)))
-      .$if(isOwned === false, (qb) => qb.where('album_user.role', '!=', sql.lit(AlbumUserRole.Owner)))
+      .$if(isOwned === true, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('album_user')
+              .whereRef('album_user.albumId', '=', 'album.id')
+              .where('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
+              .where('album_user.userId', '=', ownerId),
+          ),
+        ),
+      )
+      .$if(isOwned === false, (qb) =>
+        qb.where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('album_user')
+                .whereRef('album_user.albumId', '=', 'album.id')
+                .where('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
+                .where('album_user.userId', '=', ownerId),
+            ),
+          ),
+        ),
+      )
       .$if(isShared !== undefined, (qb) =>
         qb.where((eb) => {
           const isSharedAlbum = eb.or([

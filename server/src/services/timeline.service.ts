@@ -32,12 +32,17 @@ export class TimelineService extends BaseService {
     if (userId) {
       userIds = [userId];
       if (dto.withPartners) {
-        const partnerIds = await getMyPartnerIds({
-          userId: auth.user.id,
-          repository: this.partnerRepository,
-          timelineEnabled: !options.personId || undefined,
-        });
-        userIds.push(...partnerIds);
+        const users = (await this.userRepository.getList()) ?? [];
+        if (users.length > 0) {
+          userIds = users.map((u) => u.id);
+        } else {
+          const partnerIds = await getMyPartnerIds({
+            userId: auth.user.id,
+            repository: this.partnerRepository,
+            timelineEnabled: !options.personId || undefined,
+          });
+          userIds.push(...partnerIds);
+        }
       }
     }
 

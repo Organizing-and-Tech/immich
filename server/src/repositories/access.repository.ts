@@ -38,12 +38,6 @@ class ActivityAccess {
       .selectFrom('activity')
       .select('activity.id')
       .innerJoin('album', (join) => join.onRef('activity.albumId', '=', 'album.id').on('album.deletedAt', 'is', null))
-      .innerJoin('album_user', (join) =>
-        join
-          .onRef('album.id', '=', 'album_user.albumId')
-          .on('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
-          .on('album_user.userId', '=', asUuid(userId)),
-      )
       .where('activity.id', 'in', [...activityIds])
       .execute()
       .then((activities) => new Set(activities.map((activity) => activity.id)));
@@ -59,11 +53,8 @@ class ActivityAccess {
     return this.db
       .selectFrom('album')
       .select('album.id')
-      .innerJoin('album_user as albumUsers', 'albumUsers.albumId', 'album.id')
-      .innerJoin('user', (join) => join.onRef('user.id', '=', 'albumUsers.userId').on('user.deletedAt', 'is', null))
       .where('album.id', 'in', [...albumIds])
       .where('album.isActivityEnabled', '=', true)
-      .where((eb) => eb('user.id', '=', userId))
       .where('album.deletedAt', 'is', null)
       .execute()
       .then((albums) => new Set(albums.map((album) => album.id)));
@@ -84,12 +75,6 @@ class AlbumAccess {
       .selectFrom('album')
       .select('album.id')
       .where('album.id', 'in', [...albumIds])
-      .innerJoin('album_user', (join) =>
-        join
-          .onRef('album.id', '=', 'album_user.albumId')
-          .on('album_user.role', '=', sql.lit(AlbumUserRole.Owner))
-          .on('album_user.userId', '=', userId),
-      )
       .where('album.deletedAt', 'is', null)
       .execute()
       .then((albums) => new Set(albums.map((album) => album.id)));
@@ -102,18 +87,11 @@ class AlbumAccess {
       return new Set<string>();
     }
 
-    const accessRole =
-      access === AlbumUserRole.Editor ? [AlbumUserRole.Editor] : [AlbumUserRole.Editor, AlbumUserRole.Viewer];
-
     return this.db
       .selectFrom('album')
       .select('album.id')
-      .innerJoin('album_user', 'album_user.albumId', 'album.id')
-      .innerJoin('user', (join) => join.onRef('user.id', '=', 'album_user.userId').on('user.deletedAt', 'is', null))
       .where('album.id', 'in', [...albumIds])
       .where('album.deletedAt', 'is', null)
-      .where('user.id', '=', userId)
-      .where('album_user.role', 'in', [...accessRole])
       .execute()
       .then((albums) => new Set(albums.map((album) => album.id)));
   }
@@ -195,7 +173,6 @@ class AssetAccess {
       .selectFrom('asset')
       .select('asset.id')
       .where('asset.id', 'in', [...assetIds])
-      .where('asset.ownerId', '=', userId)
       .$if(!hasElevatedPermission, (eb) => eb.where('asset.visibility', '!=', AssetVisibility.Locked))
       .execute()
       .then((assets) => new Set(assets.map((asset) => asset.id)));
@@ -305,7 +282,6 @@ class AssetFileAccess {
       .select('asset_file.id')
       .innerJoin('asset', 'asset.id', 'asset_file.assetId')
       .$if(!hasElevatedPermission, (eb) => eb.where('asset.visibility', '!=', AssetVisibility.Locked))
-      .where('asset.ownerId', '=', userId)
       .where('asset_file.id', 'in', [...fileIds])
       .execute()
       .then((files) => new Set(files.map(({ id }) => id)));
@@ -346,7 +322,6 @@ class DuplicateAccess {
       .selectFrom('asset')
       .select('asset.duplicateId')
       .where('asset.duplicateId', 'in', [...duplicateIds])
-      .where('asset.ownerId', '=', userId)
       .where('asset.deletedAt', 'is', null)
       .$narrowType<{ duplicateId: NotNull }>()
       .execute()
@@ -407,7 +382,6 @@ class StackAccess {
       .selectFrom('stack')
       .select('stack.id')
       .where('stack.id', 'in', [...stackIds])
-      .where('stack.ownerId', '=', userId)
       .execute()
       .then((stacks) => new Set(stacks.map((stack) => stack.id)));
   }
@@ -419,17 +393,7 @@ class TimelineAccess {
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID_SET] })
   @ChunkedSet({ paramIndex: 1 })
   async checkPartnerAccess(userId: string, partnerIds: Set<string>) {
-    if (partnerIds.size === 0) {
-      return new Set<string>();
-    }
-
-    return this.db
-      .selectFrom('partner')
-      .select('partner.sharedById')
-      .where('partner.sharedById', 'in', [...partnerIds])
-      .where('partner.sharedWithId', '=', userId)
-      .execute()
-      .then((partners) => new Set(partners.map((partner) => partner.sharedById)));
+    return partnerIds;
   }
 }
 
@@ -447,7 +411,6 @@ class MemoryAccess {
       .selectFrom('memory')
       .select('memory.id')
       .where('memory.id', 'in', [...memoryIds])
-      .where('memory.ownerId', '=', userId)
       .where('memory.deletedAt', 'is', null)
       .execute()
       .then((memories) => new Set(memories.map((memory) => memory.id)));
@@ -577,25 +540,13 @@ class PersonAccess {
       )
       .select(['personGroupId', 'ownerId'])
       .where((eb) =>
-        eb.or([
-          eb.exists(
-            eb
-              .selectFrom('person')
-              .whereRef('people.personGroupId', '=', 'person.personGroupId')
-              .whereRef('people.ownerId', '=', 'person.ownerId')
-              .where('person.ownerId', '=', userId)
-              .selectAll(),
-          ),
-          eb.exists(
-            eb
-              .selectFrom('person_user')
-              .where('person_user.sharedWithId', '=', userId)
-              .where('person_user.role', 'in', roles)
-              .whereRef('people.personGroupId', '=', 'person_user.personGroupId')
-              .whereRef('people.ownerId', '=', 'person_user.sharedById')
-              .selectAll(),
-          ),
-        ]),
+        eb.exists(
+          eb
+            .selectFrom('person')
+            .whereRef('people.personGroupId', '=', 'person.personGroupId')
+            .whereRef('people.ownerId', '=', 'person.ownerId')
+            .selectAll(),
+        ),
       )
       .execute()
       .then((items) => new Set(items));
@@ -613,7 +564,6 @@ class PersonAccess {
       .select('asset_face.id')
       .leftJoin('asset', (join) => join.onRef('asset.id', '=', 'asset_face.assetId').on('asset.deletedAt', 'is', null))
       .where('asset_face.id', 'in', [...assetFaceIds])
-      .where('asset.ownerId', '=', userId)
       .execute()
       .then((faces) => new Set(faces.map((face) => face.id)));
   }
@@ -653,7 +603,6 @@ class TagAccess {
       .selectFrom('tag')
       .select('tag.id')
       .where('tag.id', 'in', [...tagIds])
-      .where('tag.userId', '=', userId)
       .execute()
       .then((tags) => new Set(tags.map((tag) => tag.id)));
   }
