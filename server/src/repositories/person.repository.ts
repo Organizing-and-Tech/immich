@@ -342,11 +342,11 @@ export class PersonRepository {
 
     const people = await this.db
       .selectFrom('person')
+      .distinctOn('person.personGroupId')
       .select(['person.personGroupId', 'person.name'])
       .select(sql<number>`date_part('year', person."birthDate")::int`.as('birthYear'))
       .select(sql<number>`date_part('month', person."birthDate")::int`.as('birthMonth'))
       .select(sql<number>`date_part('day', person."birthDate")::int`.as('birthDay'))
-      .where('person.ownerId', '=', ownerId)
       .where('person.isHidden', '=', false)
       .where('person.name', '!=', '')
       .where('person.birthDate', 'is not', null)
@@ -360,6 +360,8 @@ export class PersonRepository {
         return isLeapDayBirthday ? eb.or([bornOn(month, day), bornOn(2, 29)]) : bornOn(month, day);
       })
       .where(sql`date_part('year', person."birthDate")::int`, '<', year)
+      .orderBy('person.personGroupId')
+      .orderBy((eb) => eb.case().when('person.ownerId', '=', ownerId).then(0).else(1).end())
       .execute();
 
     return people.map(({ personGroupId, name, birthYear, birthMonth, birthDay }) => ({

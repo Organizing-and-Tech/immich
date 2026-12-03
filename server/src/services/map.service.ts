@@ -7,8 +7,11 @@ import { getMyPartnerIds } from 'src/utils/asset.util.js';
 @Injectable()
 export class MapService extends BaseService {
   async getMapMarkers(auth: AuthDto, options: MapMarkerDto): Promise<MapMarkerResponseDto[]> {
-    const userIds = [auth.user.id];
-    if (options.withPartners) {
+    let userIds = [auth.user.id];
+    const users = (await this.userRepository.getList()) ?? [];
+    if (users.length > 0) {
+      userIds = users.map((u) => u.id);
+    } else if (options.withPartners) {
       const partnerIds = await getMyPartnerIds({ userId: auth.user.id, repository: this.partnerRepository });
       userIds.push(...partnerIds);
     }

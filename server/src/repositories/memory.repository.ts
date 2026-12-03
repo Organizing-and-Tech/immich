@@ -58,7 +58,7 @@ export class MemoryRepository implements IBulkAsset {
           : qb.where((where) => where.or([where('showAt', 'is', null), where('showAt', '<=', now)]));
       })
       .where('deletedAt', dto.isTrashed ? 'is not' : 'is', null)
-      .where('ownerId', '=', ownerId);
+      .$if(dto.isSaved !== true, (qb) => qb.where('ownerId', '=', ownerId));
   }
 
   @GenerateSql(

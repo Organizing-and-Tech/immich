@@ -56,7 +56,6 @@ export class StackRepository {
       .selectFrom('stack')
       .selectAll('stack')
       .select(withAssets)
-      .where('stack.ownerId', '=', query.ownerId)
       .$if(!!query.primaryAssetId, (eb) => eb.where('stack.primaryAssetId', '=', query.primaryAssetId!))
       .execute();
   }
@@ -65,7 +64,6 @@ export class StackRepository {
     return this.db.transaction().execute(async (tx) => {
       const stacks = await tx
         .selectFrom('stack')
-        .where('stack.ownerId', '=', entity.ownerId)
         .where('stack.primaryAssetId', 'in', assetIds)
         .select('stack.id')
         .select((eb) =>

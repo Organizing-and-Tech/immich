@@ -43,10 +43,11 @@ export class MemoryService extends BaseService {
 
         this.logger.log(`Creating memories for ${target.toISO()}`);
         try {
+          const allOwnerIds = users.map((u) => u.id);
           await Promise.all(
             users.map((owner) =>
               Promise.all([
-                this.createOnThisDayMemories(owner.id, target),
+                this.createOnThisDayMemories(owner.id, allOwnerIds, target),
                 this.createBirthdayMemories(owner.id, target),
               ]),
             ),
@@ -63,10 +64,10 @@ export class MemoryService extends BaseService {
     });
   }
 
-  private async createOnThisDayMemories(ownerId: string, target: DateTime) {
+  private async createOnThisDayMemories(ownerId: string, ownerIds: string[], target: DateTime) {
     const showAt = target.startOf('day').toISO();
     const hideAt = target.endOf('day').toISO();
-    const memories = await this.assetRepository.getByDayOfYear([ownerId], target);
+    const memories = await this.assetRepository.getByDayOfYear(ownerIds, target);
     await Promise.all(
       memories.map(({ year, assets }) =>
         this.memoryRepository.create(

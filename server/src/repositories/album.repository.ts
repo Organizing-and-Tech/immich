@@ -161,6 +161,15 @@ export class AlbumRepository {
       .$if(isShared !== undefined, (qb) =>
         qb.where((eb) => {
           const isSharedAlbum = eb.or([
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom('album_user as au')
+                  .whereRef('au.albumId', '=', 'album.id')
+                  .where('au.role', '=', sql.lit(AlbumUserRole.Owner))
+                  .where('au.userId', '=', ownerId),
+              ),
+            ),
             eb.exists(
               eb
                 .selectFrom('album_user as au')
