@@ -371,9 +371,6 @@ export class SearchRepository {
               'asset_face.personGroupId',
               sql<number>`face_search.embedding <=> ${embedding}`.as('distance'),
             ])
-            .where('asset.ownerId', 'in', (eb) =>
-              eb.selectFrom('user').select('user.id').where('user.clusterGroupId', '=', clusterGroupId),
-            )
             .where('asset.deletedAt', 'is', null)
             .$if(!!hasPerson, (qb) => qb.where('asset_face.personGroupId', 'is not', null))
             .$if(!!minBirthDate, (qb) =>

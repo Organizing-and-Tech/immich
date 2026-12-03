@@ -340,8 +340,8 @@ export class BaseService {
       throw new BadRequestException('Email is not available');
     }
 
+    const localAdmin = await this.userRepository.getAdmin();
     if (!dto.isAdmin) {
-      const localAdmin = await this.userRepository.getAdmin();
       if (!localAdmin) {
         throw new BadRequestException('The first registered account must the administrator.');
       }
@@ -355,8 +355,8 @@ export class BaseService {
       payload.storageLabel = sanitize(payload.storageLabel);
     }
 
-    const clusterGroup = await this.clusterGroupRepository.create();
-    const user = await this.userRepository.create({ ...payload, clusterGroupId: clusterGroup.id });
+    const clusterGroupId = localAdmin?.clusterGroupId ?? (await this.clusterGroupRepository.create()).id;
+    const user = await this.userRepository.create({ ...payload, clusterGroupId });
 
     await this.eventRepository.emit('UserCreate', user);
 

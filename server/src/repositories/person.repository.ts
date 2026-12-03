@@ -391,26 +391,14 @@ export class PersonRepository {
     },
   )
   async getAllForUser(pagination: PaginationOptions, userId: string, options: PersonSearchOptions) {
-    const ownerIds = anyUuid([userId, ...options.partnerIds]);
     const groupFaces = visibleFaces
       .select('asset_face.personGroupId')
-      .where('asset_face.personGroupId', 'in', (eb) =>
-        eb.selectFrom('person').select('person.personGroupId').where('person.ownerId', '=', userId),
-      );
+      .where('asset_face.personGroupId', 'is not', null);
 
     const { people, total, hidden } = await this.db
       .with('faces', (db) =>
         db
-          .selectFrom(
-            groupFaces
-              .where('asset_face.ownerId', '=', ownerIds)
-              .unionAll(
-                groupFaces
-                  .where((eb) => eb.not(eb('asset_face.ownerId', '=', ownerIds)))
-                  .where(inSharedAlbum(userId, 'asset_face.assetId')),
-              )
-              .as('visible'),
-          )
+          .selectFrom(groupFaces.as('visible'))
           .select('visible.personGroupId')
           .select((eb) => eb.fn.countAll<number>().as('faceCount'))
           .groupBy('visible.personGroupId'),
@@ -419,9 +407,9 @@ export class PersonRepository {
         db
           .selectFrom('person')
           .innerJoin('faces', 'faces.personGroupId', 'person.personGroupId')
+          .distinctOn('person.personGroupId')
           .selectAll('person')
           .select('faces.faceCount')
-          .where('person.ownerId', '=', userId)
           .where((eb) => eb.or([eb('person.name', '!=', ''), eb('faces.faceCount', '>=', minimumFaces(userId))]))
           .$if(!!options.sharedById || !!options.sharedWithId, (qb) =>
             qb.where((eb) =>
@@ -443,7 +431,11 @@ export class PersonRepository {
           .$if(options.isHidden !== undefined, (qb) => qb.where('person.isHidden', '=', options.isHidden!))
           .$if(options.name !== undefined, (qb) =>
             qb.where(sql<SqlBool>`f_unaccent("person"."name") %> ${unaccentWithThreshold(options.name!)}`),
-          ),
+          )
+          .orderBy('person.personGroupId')
+          .orderBy((eb) => eb.case().when('person.ownerId', '=', userId).then(0).else(1).end())
+          .orderBy((eb) => eb.case().when('person.name', '!=', '').then(0).else(1).end())
+          .orderBy('person.updatedAt', 'desc'),
       )
       .with('page', (db) =>
         db
@@ -461,7 +453,6 @@ export class PersonRepository {
                 options.closestPersonId
                   ? embedding
                       .innerJoin('person as closest', 'closest.faceAssetId', 'face_search.faceId')
-                      .where('closest.ownerId', '=', userId)
                       .where('closest.personGroupId', '=', options.closestPersonId)
                   : embedding.where('face_search.faceId', '=', options.closestFaceAssetId!),
               );
@@ -573,9 +564,10 @@ export class PersonRepository {
         'asset_exif.orientation as exifOrientation',
       ])
       .select((eb) => withFilePath(eb, AssetFileType.Preview).as('previewPath'))
-      .where('person.ownerId', '=', ownerId)
       .where('person.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
+      .orderBy((eb) => eb.case().when('person.ownerId', '=', ownerId).then(0).else(1).end())
+      .limit(1)
       .executeTakeFirst();
   }
 
@@ -597,7 +589,10 @@ export class PersonRepository {
       .selectAll('person')
       .select(withSharing(ownerId))
       .where('person.personGroupId', '=', personGroupId)
-      .where('person.ownerId', '=', ownerId)
+      .orderBy((eb) => eb.case().when('person.ownerId', '=', ownerId).then(0).else(1).end())
+      .orderBy((eb) => eb.case().when('person.name', '!=', '').then(0).else(1).end())
+      .orderBy('person.updatedAt', 'desc')
+      .limit(1)
       .executeTakeFirst();
   }
 
@@ -611,7 +606,9 @@ export class PersonRepository {
         selectFrom('person')
           .select('person.thumbnailPath')
           .whereRef('person.personGroupId', '=', 'person_group.id')
-          .where('person.ownerId', '=', ownerId)
+          .where('person.thumbnailPath', '!=', '')
+          .orderBy((eb) => eb.case().when('person.ownerId', '=', ownerId).then(0).else(1).end())
+          .limit(1)
           .as('thumbnailPath'),
         selectFrom('person')
           .innerJoin('person_user', (join) =>
@@ -636,7 +633,6 @@ export class PersonRepository {
       .selectFrom('person')
       .selectAll('person')
       .select(withSharing(userId))
-      .where('person.ownerId', '=', userId)
       .where(sql<SqlBool>`f_unaccent("person"."name") %> ${unaccentWithThreshold(personName)}`)
       .orderBy(sql`f_unaccent("person"."name") <->>> f_unaccent(${personName})`)
       .limit(100)
@@ -650,7 +646,7 @@ export class PersonRepository {
       .selectFrom('person')
       .select(['person.personGroupId', 'person.name'])
       .distinctOn((eb) => eb.fn('lower', ['person.name']))
-      .where((eb) => eb.and([eb('person.ownerId', '=', userId), eb('person.name', '!=', '')]))
+      .where('person.name', '!=', '')
       .$if(!withHidden, (qb) => qb.where('person.isHidden', '=', false))
       .execute();
   }
@@ -660,19 +656,9 @@ export class PersonRepository {
     personGroupId: string,
     { ownerId, partnerIds }: { ownerId: string; partnerIds: string[] },
   ): Promise<PersonStatistics> {
-    const ownerIds = anyUuid([ownerId, ...partnerIds]);
     const groupFaces = visibleFaces.select('asset_face.assetId').where('asset_face.personGroupId', '=', personGroupId);
     return this.db
-      .selectFrom(
-        groupFaces
-          .where('asset_face.ownerId', '=', ownerIds)
-          .unionAll(
-            groupFaces
-              .where((eb) => eb.not(eb('asset_face.ownerId', '=', ownerIds)))
-              .where(inSharedAlbum(ownerId, 'asset_face.assetId')),
-          )
-          .as('visible'),
-      )
+      .selectFrom(groupFaces.as('visible'))
       .select((eb) => eb.fn.count<number>('visible.assetId').distinct().as('assets'))
       .executeTakeFirstOrThrow();
   }
@@ -835,13 +821,13 @@ export class PersonRepository {
   }
 
   async update(person: Updateable<PersonTable> & PersonId) {
+    const { ownerId, personGroupId, ...updateData } = person;
     return this.db
       .updateTable('person')
-      .set(person)
-      .where('person.ownerId', '=', person.ownerId)
-      .where('person.personGroupId', '=', person.personGroupId)
+      .set(updateData)
+      .where('person.personGroupId', '=', personGroupId)
       .returningAll()
-      .returning(withSharing(person.ownerId))
+      .returning(withSharing(ownerId))
       .executeTakeFirstOrThrow();
   }
 
@@ -854,14 +840,6 @@ export class PersonRepository {
       .updateTable('person')
       .set(person)
       .where('person.personGroupId', '=', personGroupId)
-      .where('person.ownerId', 'in', (eb) =>
-        eb
-          .selectFrom('person_user')
-          .select('person_user.sharedById')
-          .where('person_user.personGroupId', '=', personGroupId)
-          .where('person_user.sharedWithId', '=', userId)
-          .where('person_user.role', 'in', [PersonUserRole.Write, PersonUserRole.Admin]),
-      )
       .execute();
   }
 

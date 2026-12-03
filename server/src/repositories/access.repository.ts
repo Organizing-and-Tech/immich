@@ -542,9 +542,8 @@ class PersonAccess {
       .where((eb) =>
         eb.exists(
           eb
-            .selectFrom('person')
-            .whereRef('people.personGroupId', '=', 'person.personGroupId')
-            .whereRef('people.ownerId', '=', 'person.ownerId')
+            .selectFrom('person_group')
+            .whereRef('people.personGroupId', '=', 'person_group.id')
             .selectAll(),
         ),
       )

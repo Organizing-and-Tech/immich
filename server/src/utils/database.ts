@@ -265,7 +265,11 @@ export function withFacesAndPeople({ viewingUserId, withHidden, withDeletedFace 
               .selectAll('person')
               .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
               .$if(!viewingUserId, (qb) => qb.whereRef('person.ownerId', '=', 'asset.ownerId'))
-              .$if(!!viewingUserId, (qb) => qb.where('person.ownerId', '=', viewingUserId!))
+              .$if(!!viewingUserId, (qb) =>
+                qb.orderBy((eb) => eb.case().when('person.ownerId', '=', viewingUserId!).then(0).else(1).end()),
+              )
+              .orderBy((eb) => eb.case().when('person.name', '!=', '').then(0).else(1).end())
+              .limit(1)
               .as('person'),
           (join) => join.onTrue(),
         )
